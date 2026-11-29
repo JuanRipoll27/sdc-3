@@ -130,4 +130,8 @@ Do not submit secrets. The repository provides implementation and expected behav
 
 ## Source and scope
 
-Starter: https://github.com/fhtw-dsc-inf/sdc-4-docker-compose (lab-assignments.ipynb and optional-lab-redis/redis-introduction.ipynb). The original assignment notebook is retained here. The original course Stability SDK adapter is reused; the UI, orchestration, demo and smoke checks are adaptations. The uv Docker tutorial is complementary; pip is used here with requirements.txt as in the mandatory lab. No new ML models, databases beyond Redis, cloud deployment, or orchestration systems were introduced.
+Starter: https://github.com/fhtw-dsc-inf/sdc-4-docker-compose (lab-assignments.ipynb and optional-lab-redis/redis-introduction.ipynb). The original assignment notebook is retained here. The original course Stability SDK adapter is reused; the UI, orchestration, demo and smoke checks are adaptations. Both Dockerfiles use the course's complementary uv Docker tutorial (version 0.9.2), with uv pip install --system and the same requirements.txt interface. No new ML models, databases beyond Redis, cloud deployment, or orchestration systems were introduced.
+
+## Troubleshooting dependency downloads
+
+If pip fails with a JSONDecodeError or SSL unexpected EOF while fetching the PyPI index, the package metadata may have arrived incomplete. Both Dockerfiles now use the pinned uv installer with a longer HTTP timeout, retries and a BuildKit download cache. HTTPS verification remains enabled. Rebuild after pulling the branch; no need to recreate the manual network if it already exists. If downloads still fail, retry on a stable connection (or another network). Stop after a failed build rather than trying to run a missing local image.
