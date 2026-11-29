@@ -1,0 +1,8 @@
+**/.env
+**/.env.*
+!**/.env.example
+**/__pycache__/
+**/*.pyc
+**/.venv/
+docker-lab/backend/images/
+docker-lab/artifacts/

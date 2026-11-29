@@ -1,3 +1,9 @@
+# Lab 4 — StyleLab / Queued Studio
+
+The new Docker Compose and Redis lab is in **[4-docker-compose](4-docker-compose/README.md)**. The Lab 3 exercises and documentation below remain unchanged.
+
+---
+
 # SDC Lab 3 — StyleLab AI Image Studio
 
 A small Docker learning project for **Solution Deployment and Communication (FH Technikum Wien)**.
