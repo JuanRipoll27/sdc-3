@@ -12,7 +12,7 @@ def get_image_generator():
 
 def get_redis_connection():
     return Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"),
-                          socket_connect_timeout=3, socket_timeout=5)
+                          socket_connect_timeout=3)
 
 def get_queue():
     return Queue("default", connection=get_redis_connection(), default_timeout=300)
