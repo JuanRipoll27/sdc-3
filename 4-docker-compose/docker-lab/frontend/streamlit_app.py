@@ -33,7 +33,14 @@ st.markdown("""
 .credit-card {padding:1.35rem 1.6rem; border:1px solid #ae8250; border-radius:12px; background:#33291f; color:#f7e6cb;}
 .credit-card h3 {color:#f7e6cb; margin:.3rem 0; font-size:1.6rem;}
 .credit-card p {margin:.3rem 0; color:#e7d0ac;}
-.credit-card code {color:#e3ae69;}
+.credit-card .wallet-line {display:flex; align-items:center; gap:14px; margin-top:.8rem;}
+.credit-card .empty-wallet {display:inline-flex; align-items:center; justify-content:center;
+  width:38px; height:27px; flex:0 0 38px; border:2px solid #e3ae69; border-radius:5px;
+  position:relative; background:#473728; box-sizing:border-box;}
+.credit-card .empty-wallet::before {content:""; position:absolute; left:3px; right:3px;
+  top:-7px; height:5px; border:1px dashed #e3ae69; border-radius:3px;}
+.credit-card .empty-wallet::after {content:""; position:absolute; right:-3px; top:7px;
+  width:13px; height:10px; border:1px solid #e3ae69; border-radius:3px; background:#473728;}
 </style>
 <div class="hero"><div class="eyebrow">FHTW · SDC / Lab 04 &nbsp; / &nbsp; Creative systems</div>
 <h1>StyleLab / Queued Studio</h1><p>One prompt. Three processing strategies. Measure what changes.</p></div>
@@ -170,7 +177,7 @@ if error:
 <h3>Spare some credits, sir?</h3>
 <p>Our AI artist is ready to work, but the Stability AI wallet is empty.</p>
 <p>The queue works. The worker works. The budget doesn't.</p>
-<p><code>[ empty wallet ]</code> &nbsp; Please top up the provider balance or switch to demo mode.</p></div>
+<p class="wallet-line"><span class="empty-wallet" role="img" aria-label="Empty wallet"></span><span>Please top up the provider balance or switch to demo mode.</span></p></div>
 """, unsafe_allow_html=True)
         st.caption("Provider rejected the generation. No fake AI image was substituted; remaining comparison requests were skipped.")
     else:
