@@ -30,7 +30,7 @@ The browser connects to the published host ports. Streamlit calls http://backend
 | GET /images/{image_id} | HTTP 202 while pending; 200 + JPEG when ready | Retrieval |
 | GET /health | HTTP 200 + mode and queue configuration | Connectivity |
 
-The HTTP 200 on v2/v3 follows the teacher's image API, not the optional report tutorial's 202-on-POST convention. A known generation failure returns 500 on retrieval. Unknown UUIDs still return 202 as in the starter; a production system could distinguish unknown, queued, running, failed, and expired jobs explicitly.
+The HTTP 200 on v2/v3 follows the teacher's image API, not the optional report tutorial's 202-on-POST convention. Known provider-credit failures return HTTP 402 with code insufficient_credits, including on asynchronous retrieval. Other known generation failures return 502. Unknown UUIDs still return 202 as in the starter; a production system could distinguish unknown, queued, running, failed, and expired jobs explicitly.
 
 ## Windows / VS Code
 
@@ -85,7 +85,7 @@ docker compose exec -T frontend python smoke_test.py
 docker compose logs --tail=80 worker
 ```
 
-Expected: PONG, successful HTTP checks, three distinct queued job IDs, then JPEG responses retrieved using those IDs. Results depend on actual execution; no successful Docker test is claimed before running locally.
+Expected: PONG, successful HTTP checks, three distinct queued job IDs, then JPEG responses retrieved using those IDs. The initial local run passed these checks; see the recorded results below.
 
 Frontend: http://localhost:8501 — Swagger: http://localhost:8000/docs — Health: http://localhost:8000/health.
 
@@ -117,16 +117,55 @@ docker compose down
 
 More workers allow more simultaneous jobs, but do not inherently make one image faster. Completion order may differ from submission order. In the UI, the comparison runs sequentially; the smoke test submits three v3 jobs before polling any. Use actual measured output rather than inventing benchmark numbers.
 
-## Evidence to collect
+## Local validation — 29 November 2026
+
+Tested on Windows / Docker Desktop (Linux containers), in demo mode with a deliberate two-second generation delay.
+
+| Check | Result |
+| --- | --- |
+| Manually started containers / internal networking | HTTP 200; PASS |
+| Basic Compose / v1 and v2 | PASS |
+| Full Compose / all four services | Running; backend and Redis healthy |
+| Redis ping | PONG |
+| Three queued jobs | Three distinct IDs, each retrieved as JPEG (HTTP 200); worker Job OK |
+| Empty prompt | HTTP 422 |
+| Stability AI live request | Provider reached; insufficient organization balance, no real image returned |
+
+### Client-observed UI timings (one run, same Alpine railway brief)
+
+| Mode | API response (s) | Image ready (s) |
+| --- | ---: | ---: |
+| v1 / direct | 2.016 | 2.050 |
+| v2 / BackgroundTasks | 0.004 | 2.031 |
+| v3 / Redis + RQ | 0.045 | 2.580 |
+
+The asynchronous modes returned an ID well before image completion. Redis adds a separate queue and worker, so a single task is not necessarily faster. Polling, HTTP and queue overhead are included. These are illustrative single-run measurements, not statistically representative benchmarks or real model inference timings. The complete Compose smoke run returned v3 IDs in 0.042, 0.006 and 0.006 seconds; the worker processed all three in sequence, approximately two seconds each.
+
+Build caching was also observed: the first backend build took about 499 seconds on a slow connection; the subsequent full Compose build reused cached layers and took about 5.2 seconds. This is a cache comparison, not a controlled pip-versus-uv benchmark.
+
+### Provider limitation and final UI
+
+The course Stability AI API returned gRPC RESOURCE_EXHAUSTED with insufficient balance. This is an external funding limitation, not a failed Docker network. The final implementation maps this particular error to a structured HTTP 402 and displays "Spare some credits, sir?" in the studio. The same failure is recorded for v2/v3 and returned during polling; the UI skips remaining requests after the credit failure. No demo image is silently substituted for a failed real generation. Rate limits without balance-related details are not classified as insufficient credits.
+
+The final procedural preview, UI refresh and new error handling were added after the initial local tests. Re-run the smoke tests and offline regression tests below to validate this revision; a successful real AI image still requires valid funded credentials.
+
+```powershell
+docker compose exec -T backend python -m unittest test_errors -v
+docker compose exec -T frontend python smoke_test.py
+```
+
+The smoke test defaults to demo only. To switch back to demo, edit backend/.env, set IMAGE_MODE=demo and recreate backend and worker. To stop the stack without deleting volumes: docker compose down.
+
+## Evidence checklist
 
 1. Manual Docker network inspection and the frontend-to-backend HTTP 200.
 2. Basic Compose: both running services and successful v1/v2 tests.
 3. Full Compose: four services, Redis PONG and worker logs.
 4. UI comparison with the same prompt, plus recorded response/total times and job IDs.
 5. The smoke test's three v3 IDs and subsequent GET responses.
-6. Real AI-generated image using an authorized key (not the demo card).
+6. Real AI-generated image when funded credentials become available (currently blocked).
 
-Do not submit secrets. The repository provides implementation and expected behavior, not fabricated evidence.
+Do not submit secrets. Recorded measurements above come from the actual local run; screenshots and final revision checks can be added after retesting.
 
 ## Source and scope
 

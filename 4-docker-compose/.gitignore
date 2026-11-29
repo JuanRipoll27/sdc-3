@@ -6,3 +6,5 @@
 **/.venv/
 docker-lab/backend/images/
 docker-lab/artifacts/
+docker-lab/test-v1.png
+docker-lab/test-v2.jpeg

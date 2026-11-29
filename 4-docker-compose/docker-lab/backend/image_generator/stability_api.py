@@ -9,7 +9,7 @@ class StabilityApiGenerator:
         self.stability_api = client.StabilityInference(
             host='grpc.stability.ai:443',  # Host reference.
             key=api_key,  # API Key reference.
-            verbose=True,  # Print debug messages.
+            verbose=False,  # Keep provider request details out of routine logs.
             engine="stable-diffusion-xl-1024-v1-0"  # Set the engine to use for generation.
         )
 

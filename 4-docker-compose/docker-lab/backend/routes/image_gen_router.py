@@ -1,4 +1,6 @@
 import logging
+import json
+from errors import public_error
 from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import Response, FileResponse, JSONResponse
@@ -24,9 +26,10 @@ def sync_image(request: ImageModel):
     prompt = prompt_text(request)
     try:
         data = get_image_generator().generate_image(prompt)
-    except Exception:
+    except Exception as exc:
         logger.exception("Synchronous generation failed")
-        raise HTTPException(502, "Image generation failed; check backend logs")
+        detail = public_error(exc)
+        raise HTTPException(detail["http_status"], detail) from exc
     return Response(content=data, media_type="image/png")
 
 @router.post("/v2/images")
@@ -54,6 +57,13 @@ def get_image(image_id: UUID):
     file_path = folder / f"{image_id}.jpeg"
     if file_path.exists():
         return FileResponse(file_path, media_type="image/jpeg")
-    if (folder / f"{image_id}.failed").exists():
-        raise HTTPException(500, "Image job failed; check backend or worker logs")
+    failure = folder / f"{image_id}.failed"
+    if failure.exists():
+        try:
+            detail = json.loads(failure.read_text(encoding="utf-8"))
+            if not isinstance(detail, dict) or detail.get("http_status") not in (402, 502):
+                raise ValueError("Invalid failure record")
+        except (ValueError, OSError):
+            detail = {"code": "generation_failed", "message": "Image job failed; check logs.", "http_status": 502}
+        raise HTTPException(detail["http_status"], detail)
     return JSONResponse({"status": "processing"}, status_code=202)

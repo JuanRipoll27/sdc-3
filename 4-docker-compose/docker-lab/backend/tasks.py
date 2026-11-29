@@ -1,5 +1,7 @@
 import io
 import logging
+import json
+from errors import public_error
 from PIL import Image
 from dependencies import get_image_generator, get_upload_folder
 
@@ -16,9 +18,9 @@ def gen_image_task(image_id, user_prompt):
         with Image.open(io.BytesIO(data)) as img:
             img.convert("RGB").save(temporary, "JPEG")
         temporary.replace(output)
-    except Exception:
+    except Exception as exc:
         logger.exception("Image job failed: %s", image_id)
-        error.write_text("Generation failed; check backend or worker logs.", encoding="utf-8")
+        error.write_text(json.dumps(public_error(exc)), encoding="utf-8")
         raise
     finally:
         temporary.unlink(missing_ok=True)

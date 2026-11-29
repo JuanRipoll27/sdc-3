@@ -2,7 +2,9 @@ import hashlib
 import io
 import textwrap
 import time
-from PIL import Image, ImageDraw
+import math
+from PIL import Image, ImageDraw, ImageFont
+from errors import InsufficientCredits, is_credit_error
 
 class ImageGenerator:
     """Course Stable Diffusion adapter plus a clearly labeled local test mode."""
@@ -18,8 +20,13 @@ class ImageGenerator:
         if not self.api_key:
             raise RuntimeError("Missing STABILITY_KEY")
         from .stability_api import StabilityApiGenerator
-        raw = StabilityApiGenerator(self.api_key).generate_image(
-            text, "blurry, low quality, cropped, watermark, signature")
+        try:
+            raw = StabilityApiGenerator(self.api_key).generate_image(
+                text, "blurry, low quality, cropped, watermark, signature")
+        except Exception as exc:
+            if is_credit_error(exc):
+                raise InsufficientCredits("Provider balance exhausted") from exc
+            raise
         if not raw:
             raise RuntimeError("The provider returned no image")
         output = io.BytesIO()
@@ -29,21 +36,38 @@ class ImageGenerator:
 
     @staticmethod
     def demo_image(text):
-        # A predictable delay lets us observe the queue without paying for API calls.
+        # Same prompt -> same procedural test card. No AI or provider call.
         time.sleep(2)
-        rgb = tuple(70 + n % 120 for n in hashlib.sha256(text.encode()).digest()[:3])
-        img = Image.new("RGB", (768, 512), "#f2f4f8")
+        digest = hashlib.sha256(text.encode()).digest()
+        img = Image.new("RGB", (960, 640), "#0e1925")
         draw = ImageDraw.Draw(img)
-        draw.rectangle((0, 0, 768, 100), fill="#152238")
-        draw.text((28, 28), "STYLELAB / QUEUED STUDIO", fill="white")
-        draw.text((28, 55), "DEMO - NOT AI GENERATED", fill="#9cccf0")
-        for i in range(7):
-            draw.rectangle((28 + i * 103, 120, 110 + i * 103, 235),
-                           fill=tuple(min(255, v + i * 10) for v in rgb))
-        draw.text((28, 260), "Prompt", fill="#152238")
+        small = ImageFont.load_default(size=17)
+        medium = ImageFont.load_default(size=24)
+        large = ImageFont.load_default(size=40)
+        accent = tuple(100 + n % 145 for n in digest[:3])
+        draw.rectangle((0, 0, 960, 90), fill="#15283a")
+        draw.text((34, 20), "STYLELAB / FIELD NOTES", font=medium, fill="#ecf1f5")
+        draw.text((34, 56), "PROCEDURAL PREVIEW  /  NOT AI GENERATED", font=small, fill="#a8bdce")
+        # A prompt-derived abstract contour plot, not a depiction of the subject.
+        for x in range(35, 930, 45):
+            draw.line((x, 110, x, 415), fill="#25394b", width=1)
+        for y in range(115, 416, 40):
+            draw.line((35, y, 925, y), fill="#25394b", width=1)
+        for i in range(13):
+            points = []
+            for x in range(35, 926, 3):
+                y = 130 + i * 19 + 27 * math.sin(x / 110 + digest[3] / 30 + i * .12)
+                y += 14 * math.sin(x / 48 + digest[4] / 30 + i * .22)
+                points.append((x, y))
+            draw.line(points, fill=accent if i % 3 == 0 else "#55758a", width=2)
+        draw.rounded_rectangle((34, 434, 926, 606), radius=14, fill="#15283a")
+        draw.text((54, 451), "PROMPT STUDY  /  " + digest.hex()[:8].upper(), font=small, fill=accent)
         ascii_text = text.encode("ascii", "replace").decode()
-        draw.multiline_text((28, 285), "\n".join(textwrap.wrap(ascii_text, 86)[:12]),
-                            fill="#152238", spacing=5)
+        lines = textwrap.wrap(ascii_text, 76)
+        display = lines[:3]
+        if len(lines) > 3:
+            display[-1] = display[-1][:72] + "..."
+        draw.multiline_text((54, 486), "\n".join(display), font=medium, fill="#ecf1f5", spacing=7)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

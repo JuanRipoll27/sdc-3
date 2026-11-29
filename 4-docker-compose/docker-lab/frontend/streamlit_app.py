@@ -2,6 +2,7 @@
 import io
 import os
 import time
+import csv
 import requests
 import streamlit as st
 from PIL import Image
@@ -10,25 +11,31 @@ from dotenv import load_dotenv
 load_dotenv()
 API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
 ROUTES = {"v1": "/images", "v2": "/v2/images", "v3": "/v3/images"}
-LABELS = {"v1": "v1 · Synchronous", "v2": "v2 · BackgroundTasks", "v3": "v3 · Redis + RQ"}
+LABELS = {"v1": "Direct / v1", "v2": "Background / v2", "v3": "Queue / v3"}
+DESCRIPTIONS = {"v1": "One request, one finished image.", "v2": "An ID first; work stays in FastAPI.", "v3": "An ID first; a separate RQ worker does the work."}
 PRESETS = {
-    "Vienna architecture": ("An elegant Viennese building at dusk", "architectural ink sketch, fine lines"),
-    "Alpine railway": ("A futuristic railway crossing the Austrian Alps", "technical blueprint, precise linework"),
-    "Mountain poster": ("A snowboarder overlooking a snowy alpine valley", "vintage travel poster, bold composition"),
-    "Product concept": ("A minimal contactless payment terminal", "industrial design sketch, clean background"),
-    "Custom": ("", ""),
+    "Vienna / architectural study": ("An elegant Viennese building at dusk", "architectural ink sketch, fine lines"),
+    "Alps / railway blueprint": ("A futuristic railway crossing the Austrian Alps", "technical blueprint, precise linework"),
+    "Alps / vintage snow poster": ("A snowboarder overlooking a snowy alpine valley", "vintage travel poster, bold composition"),
+    "Product / payment design": ("A minimal contactless payment terminal", "industrial design sketch, clean background"),
+    "Custom brief": ("", ""),
 }
 
 st.set_page_config(page_title="StyleLab | Queued Studio", layout="wide")
 st.markdown("""
 <style>
-.block-container {max-width: 1150px; padding-top: 2rem;}
-.hero {padding: 1.6rem; border-radius: 16px; background: linear-gradient(110deg,#152238,#304a68); color: white; margin-bottom: 1.3rem;}
-.hero h1 {color:white; margin:0; font-size:2.4rem;}
-.hero p {color:#dbe9f5; margin:.4rem 0 0;}
-.eyebrow {color:#9cccf0; letter-spacing:.13em; font-size:.75rem; text-transform:uppercase;}
+.block-container {max-width: 1250px; padding-top: 3.2rem;}
+.hero {padding: 1.65rem 2rem; border-radius: 14px; border: 1px solid #3a5265;
+       background: linear-gradient(115deg,#182b3b,#253c4a); color:#ecf1f5; margin-bottom:1rem;}
+.hero h1 {color:#ecf1f5; margin:0; font-size:2.65rem; letter-spacing:-.05em;}
+.hero p {color:#c4d2dc; margin:.4rem 0 0;}
+.eyebrow {color:#e3ae69; letter-spacing:.15em; font-size:.75rem; text-transform:uppercase; font-weight:700;}
+.credit-card {padding:1.35rem 1.6rem; border:1px solid #ae8250; border-radius:12px; background:#33291f; color:#f7e6cb;}
+.credit-card h3 {color:#f7e6cb; margin:.3rem 0; font-size:1.6rem;}
+.credit-card p {margin:.3rem 0; color:#e7d0ac;}
+.credit-card code {color:#e3ae69;}
 </style>
-<div class="hero"><div class="eyebrow">Solution Deployment &amp; Communication · Lab 4</div>
+<div class="hero"><div class="eyebrow">FHTW · SDC / Lab 04 &nbsp; / &nbsp; Creative systems</div>
 <h1>StyleLab / Queued Studio</h1><p>One prompt. Three processing strategies. Measure what changes.</p></div>
 """, unsafe_allow_html=True)
 
@@ -39,32 +46,54 @@ try:
 except (requests.RequestException, ValueError):
     info = {}
 
+image_mode = info.get("image_mode", "unknown")
 with st.sidebar:
-    st.header("Deployment")
-    if info:
-        st.success("Backend connected")
-        st.caption("Image mode: " + info.get("image_mode", "unknown"))
-        st.caption("Queue: " + ("enabled" if info.get("queue_enabled") else "disabled"))
-    else:
-        st.error("Backend unavailable")
+    st.markdown("### Studio monitor")
+    st.success("Backend connected") if info else st.error("Backend unavailable")
+    st.caption("Renderer / " + image_mode.upper())
+    st.caption("Redis queue / " + ("enabled" if info.get("queue_enabled") else "disabled"))
     st.code(API_URL, language="text")
-    st.markdown("[FastAPI docs](http://localhost:8000/docs)")
+    st.markdown("[API reference / Swagger](http://localhost:8000/docs)")
     st.divider()
-    st.write("**v1** waits for the image. **v2** returns an ID and uses the API process. **v3** sends work to a separate RQ worker.")
-    st.caption("The UI measures client-observed times, including HTTP and polling overhead.")
+    st.markdown("### The experiment")
+    for mode, desc in DESCRIPTIONS.items():
+        st.markdown("**" + LABELS[mode] + "**")
+        st.caption(desc)
+    st.divider()
+    st.caption("Timings include HTTP and polling overhead. The comparison is sequential, not a load test.")
 
-if info.get("image_mode") == "demo":
-    st.info("Demo mode: images are labeled test cards, not AI art. No provider credits are used.")
+if image_mode == "demo":
+    st.info("Sandbox renderer · procedural preview, not AI art. Identical prompts intentionally produce the same preview. No credits used.")
+elif image_mode == "stability":
+    st.caption("Live renderer · Stability AI / SDXL · provider credits required.")
 
 if "history" not in st.session_state:
     st.session_state.history = []
 if "latest" not in st.session_state:
     st.session_state.latest = {}
+if "last_error" not in st.session_state:
+    st.session_state.last_error = None
+
+class StudioError(RuntimeError):
+    def __init__(self, code, message, job_id="-"):
+        super().__init__(message)
+        self.code, self.job_id = code, job_id
+
+def check_response(response, job_id="-"):
+    if response.ok:
+        return
+    try:
+        detail = response.json().get("detail", {})
+    except ValueError:
+        detail = {}
+    if isinstance(detail, dict) and detail.get("code"):
+        raise StudioError(detail["code"], detail.get("message", "Generation failed"), job_id)
+    response.raise_for_status()
 
 def generate(mode, prompt):
     start = time.perf_counter()
     response = requests.post(API_URL + ROUTES[mode], json={"userPrompt": prompt}, timeout=180)
-    response.raise_for_status()
+    check_response(response)
     accepted = time.perf_counter() - start
     image_id = "-"
     if mode == "v1":
@@ -77,68 +106,116 @@ def generate(mode, prompt):
             if result.status_code == 202:
                 time.sleep(0.5)
                 continue
-            result.raise_for_status()
+            check_response(result, image_id)
             content = result.content
             break
         else:
-            raise RuntimeError("Polling timed out for " + image_id + ". Check logs; do not resubmit blindly.")
+            raise StudioError("poll_timeout", "Polling timed out. Check logs before resubmitting.", image_id)
     with Image.open(io.BytesIO(content)) as image:
         image.verify()
-    return {"mode": mode, "prompt": prompt, "api_seconds": round(accepted, 3),
-            "total_seconds": round(time.perf_counter() - start, 3),
+    return {"mode": mode, "renderer": image_mode, "prompt": prompt,
+            "api_seconds": round(accepted, 3), "total_seconds": round(time.perf_counter() - start, 3),
             "id": image_id, "image": content}
 
-st.subheader("01 / Build your prompt")
-preset = st.selectbox("Creative direction", list(PRESETS))
-subject, style = PRESETS[preset]
-left, right = st.columns(2)
-with left:
-    subject = st.text_area("Subject", value=subject, key="subject_" + preset, max_chars=800)
-with right:
-    style = st.text_input("Visual style", value=style, key="style_" + preset, max_chars=180)
-prompt = ", ".join(part.strip() for part in (subject, style) if part.strip())
-st.caption("Final prompt: " + (prompt or "—"))
-st.subheader("02 / Choose an execution strategy")
-available = ["v1", "v2"] + (["v3"] if info.get("queue_enabled") else [])
-selection = st.radio("Processing mode", available, horizontal=True, format_func=LABELS.get)
-compare = st.checkbox("Run all available modes with the same prompt (one generation per mode)")
-if compare and info.get("image_mode") == "stability":
-    st.warning(f"This will make {len(available)} paid provider requests.")
-if st.button("Generate artwork", type="primary", disabled=not info or not subject.strip()):
-    for mode in (available if compare else [selection]):
-        try:
-            with st.spinner("Running " + LABELS[mode] + "..."):
-                result = generate(mode, prompt)
-            st.session_state.latest[mode] = result
-            st.session_state.history.append({k: v for k, v in result.items() if k != "image"})
-        except (requests.RequestException, ValueError, OSError, RuntimeError, KeyError) as exc:
-            st.error(f"{mode}: {exc}")
+st.subheader("01 / Creative brief")
+with st.container(border=True):
+    preset = st.selectbox("Collection", list(PRESETS))
+    subject, style = PRESETS[preset]
+    left, right = st.columns([3, 2])
+    with left:
+        subject = st.text_area("Subject", value=subject, key="subject_" + preset, max_chars=800)
+    with right:
+        style = st.text_input("Art direction", value=style, key="style_" + preset, max_chars=180)
+        st.caption("Add a medium, mood or visual style.")
+    prompt = ", ".join(part.strip() for part in (subject, style) if part.strip())
+    st.caption("Final brief")
+    st.write(prompt or "—")
 
-st.divider()
-st.subheader("03 / Compare results")
-if st.session_state.latest:
-    columns = st.columns(len(st.session_state.latest))
-    for col, (mode, result) in zip(columns, st.session_state.latest.items()):
+st.subheader("02 / Execution strategy")
+available = ["v1", "v2"] + (["v3"] if info.get("queue_enabled") else [])
+with st.container(border=True):
+    columns = st.columns(len(available))
+    for col, mode in zip(columns, available):
         with col:
             st.markdown("**" + LABELS[mode] + "**")
-            st.image(result["image"], use_container_width=True)
-            st.metric("API response", f'{result["api_seconds"]:.3f} s')
-            st.metric("Image ready", f'{result["total_seconds"]:.3f} s')
-            st.caption("Job ID: " + result["id"])
-            st.caption(result["prompt"])
-            ext = "png" if mode == "v1" else "jpeg"
-            st.download_button("Download image", result["image"],
-                               file_name=f"stylelab-{mode}.{ext}", mime=f"image/{ext}",
-                               key="download_" + mode)
-    st.caption("Comparisons are sequential; timings are not a concurrent load test. Real AI images may differ between requests.")
+            st.caption(DESCRIPTIONS[mode])
+    selection = st.radio("Processing mode", available, horizontal=True, format_func=LABELS.get)
+    compare = st.checkbox("Compare all available modes with the same brief")
+    if compare and image_mode == "stability":
+        st.warning(f"This makes up to {len(available)} paid provider requests.")
+    if st.button("Run studio", type="primary", disabled=not info or not subject.strip(), use_container_width=True):
+        st.session_state.latest = {}
+        st.session_state.last_error = None
+        for mode in (available if compare else [selection]):
+            try:
+                with st.spinner("Running " + LABELS[mode] + "..."):
+                    result = generate(mode, prompt)
+                st.session_state.latest[mode] = result
+                st.session_state.history.append({k: v for k, v in result.items() if k != "image"})
+            except StudioError as exc:
+                st.session_state.last_error = {"code": exc.code, "message": str(exc), "mode": mode, "id": exc.job_id}
+                if exc.code == "insufficient_credits":
+                    break
+            except (requests.RequestException, ValueError, OSError, RuntimeError, KeyError) as exc:
+                st.session_state.last_error = {"code": "request_failed", "message": str(exc), "mode": mode, "id": "-"}
+
+error = st.session_state.last_error
+if error:
+    if error["code"] == "insufficient_credits":
+        st.markdown("""
+<div class="credit-card"><div class="eyebrow">Studio incident / HTTP 402</div>
+<h3>Spare some credits, sir?</h3>
+<p>Our AI artist is ready to work, but the Stability AI wallet is empty.</p>
+<p>The queue works. The worker works. The budget doesn't.</p>
+<p><code>[ empty wallet ]</code> &nbsp; Please top up the provider balance or switch to demo mode.</p></div>
+""", unsafe_allow_html=True)
+        st.caption("Provider rejected the generation. No fake AI image was substituted; remaining comparison requests were skipped.")
+    else:
+        st.error(error["message"])
+    st.caption("Failed mode: " + error["mode"] + " · Job ID: " + error["id"])
+
+st.subheader("03 / Results & performance")
+if st.session_state.latest:
+    results = list(st.session_state.latest.values())
+    columns = st.columns(len(results))
+    for col, result in zip(columns, results):
+        mode = result["mode"]
+        with col:
+            with st.container(border=True):
+                st.markdown("**" + LABELS[mode] + "**")
+                st.caption("PROCEDURAL PREVIEW" if result["renderer"] == "demo" else "STABILITY AI")
+                st.image(result["image"], use_container_width=True)
+                m1, m2 = st.columns(2)
+                m1.metric("API response", f'{result["api_seconds"]:.3f} s')
+                m2.metric("Image ready", f'{result["total_seconds"]:.3f} s')
+                st.caption("Job ID: " + result["id"])
+                ext = "png" if mode == "v1" else "jpeg"
+                st.download_button("Download image", result["image"],
+                                   file_name=f"stylelab-{mode}.{ext}", mime=f"image/{ext}",
+                                   key="download_" + mode, use_container_width=True)
+    st.caption("Brief: " + results[0]["prompt"])
+    if len(results) > 1:
+        st.markdown("#### Latency comparison")
+        # Native Streamlit chart; no additional package required.
+        chart = {r["mode"]: {"API response": r["api_seconds"], "Image ready": r["total_seconds"]} for r in results}
+        import pandas as pd
+        st.bar_chart(pd.DataFrame.from_dict(chart, orient="index"), color=["#E3AE69", "#7799B4"])
+        st.caption("Seconds · measured at the client. Faster acceptance does not mean faster generation.")
 else:
-    st.info("Generate an image to see the result and execution metrics.")
+    st.info("Your next result will appear here. Run a creative brief to start.")
 
 if st.session_state.history:
-    st.subheader("04 / Session history")
+    st.subheader("04 / Experiment log")
     st.dataframe(st.session_state.history, hide_index=True, use_container_width=True)
-    if st.button("Clear session history"):
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=list(st.session_state.history[0]))
+    writer.writeheader()
+    writer.writerows(st.session_state.history)
+    c1, c2 = st.columns(2)
+    c1.download_button("Export measurements (CSV)", output.getvalue(), "stylelab-experiment.csv", "text/csv")
+    if c2.button("Clear session history"):
         st.session_state.history = []
         st.session_state.latest = {}
+        st.session_state.last_error = None
         st.rerun()
-st.caption("StyleLab · Streamlit → FastAPI → optional Redis/RQ → shared image storage")
+st.caption("StyleLab / Queued Studio · local educational deployment · FH Technikum Wien")
