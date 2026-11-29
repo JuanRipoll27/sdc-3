@@ -147,7 +147,24 @@ Build caching was also observed: the first backend build took about 499 seconds 
 
 The course Stability AI API returned gRPC RESOURCE_EXHAUSTED with insufficient balance. This is an external funding limitation, not a failed Docker network. The final implementation maps this particular error to a structured HTTP 402 and displays "Spare some credits, sir?" in the studio. The same failure is recorded for v2/v3 and returned during polling; the UI skips remaining requests after the credit failure. No demo image is silently substituted for a failed real generation. Rate limits without balance-related details are not classified as insufficient credits.
 
-The final procedural preview, UI refresh and new error handling were added after the initial local tests. Re-run the smoke tests and offline regression tests below to validate this revision; a successful real AI image still requires valid funded credentials.
+The revised backend and UI were tested locally on 29 November 2026. A live v1 request displayed the custom HTTP 402 credit message in Streamlit. All three offline regression tests passed, including the shared asynchronous failure record and retrieval logic. After returning to demo mode, the complete four-service smoke test passed again.
+
+| Final regression check | Observed result |
+| --- | --- |
+| Offline error handling tests | 3/3 passed in 0.049 s |
+| Live v1 request with depleted provider balance | Custom HTTP 402 credit message displayed |
+| Smoke test in live mode without explicit paid opt-in | Correctly refused requests |
+| Container networking | HTTP 200 |
+| v1 / synchronous | HTTP 200, 2.199 s |
+| v2 / BackgroundTasks | HTTP 200, 0.004 s; JPEG retrieved after 5 pending responses |
+| v3 / Redis + RQ | Three IDs returned in 0.028, 0.007 and 0.007 s |
+| v3 / retrieval | All three JPEGs returned HTTP 200 |
+| Empty prompt | HTTP 422 |
+| Full smoke test | PASS |
+
+A small sidebar rendering issue observed during that run was fixed afterward (explicit if/else instead of a bare conditional expression interpreted by Streamlit magic). That cosmetic change still needs a browser refresh and local rebuild to confirm. Real AI image generation remains blocked by provider funding.
+
+To reproduce the regression tests:
 
 ```powershell
 docker compose exec -T backend python -m unittest test_errors -v
@@ -165,7 +182,7 @@ The smoke test defaults to demo only. To switch back to demo, edit backend/.env,
 5. The smoke test's three v3 IDs and subsequent GET responses.
 6. Real AI-generated image when funded credentials become available (currently blocked).
 
-Do not submit secrets. Recorded measurements above come from the actual local run; screenshots and final revision checks can be added after retesting.
+Do not submit secrets. Recorded measurements above come from actual local runs. Screenshots may be attached separately; no successful live AI image is claimed.
 
 ## Source and scope
 

@@ -49,7 +49,10 @@ except (requests.RequestException, ValueError):
 image_mode = info.get("image_mode", "unknown")
 with st.sidebar:
     st.markdown("### Studio monitor")
-    st.success("Backend connected") if info else st.error("Backend unavailable")
+    if info:
+        st.success("Backend connected")
+    else:
+        st.error("Backend unavailable")
     st.caption("Renderer / " + image_mode.upper())
     st.caption("Redis queue / " + ("enabled" if info.get("queue_enabled") else "disabled"))
     st.code(API_URL, language="text")
