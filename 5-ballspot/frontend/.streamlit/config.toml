@@ -1,0 +1,18 @@
+[server]
+headless = true
+enableStaticServing = true
+maxUploadSize = 10
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "dark"
+primaryColor = "#ffda45"
+backgroundColor = "#0a1221"
+secondaryBackgroundColor = "#16243b"
+textColor = "#f4f7fc"
+font = "sans-serif"
